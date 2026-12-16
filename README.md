@@ -1,192 +1,70 @@
-# Mesomb CodeIgniter Plugin
+# MeSomb for CodeIgniter
 
-Ce plugin facilite l'intégration de la gateway de paiement mobile [Mesomb](https://mesomb.hachther.com/en/api/v1.1/schema/) dans vos applications CodeIgniter. Il permet d'initier des paiements, de vérifier le statut des transactions, d'effectuer des remboursements et des annulations, tout en assurant la sécurité des échanges grâce à la génération de signatures.
+Intégration de l’API publique MeSomb v1.1 avec le SDK PHP officiel. Le package nécessite PHP 8.2 ou supérieur et fournit un service pour CodeIgniter 4.5 ou supérieur, ainsi qu’un adaptateur manuel pour les applications CodeIgniter 3 existantes.
 
-## Table des matières
+## CodeIgniter 4
 
-- [Présentation](#présentation)
-- [Installation](#installation)
-- [Configuration](#configuration)
-- [Utilisation](#utilisation)
-- [Méthodes disponibles](#méthodes-disponibles)
-- [Exemple d'utilisation](#exemple-dutilisation)
-- [Accès aux Endpoints](#accès-aux-endpoints)
-- [Auteur](#auteur)
-- [Show your support](#show-your-support)
+Installez le package avec Composer.
 
-## Présentation
+```bash
+composer require hachther/mesomb-codeigniter
+```
 
-Ce plugin a été développé pour offrir une intégration simple et modulable de l'API Mesomb dans les applications CodeIgniter. Grâce à une couche d'abstraction dédiée, vous pouvez facilement initier des paiements mobiles, vérifier leur statut, et gérer les opérations de remboursement ou d'annulation. La sécurité des requêtes est renforcée par l'ajout d'une méthode optionnelle pour générer une signature HMAC-SHA256.
+Ajoutez les trois identifiants de votre application dans le fichier `.env` local. Pour les essais, utilisez les identifiants Sandbox.
 
-## Installation
+```dotenv
+mesomb.applicationKey = "VOTRE_CLE_APPLICATION"
+mesomb.accessKey = "VOTRE_CLE_ACCES"
+mesomb.secretKey = "VOTRE_CLE_SECRETE"
+mesomb.language = "fr"
+```
 
-### Installation manuelle
+Le service est découvert via Composer lorsque la découverte des services est activée. Si elle est désactivée dans votre application, appelez directement `Hachther\MeSombCodeIgniter\Config\Services::mesomb(null, false)`.
 
-1. Clonez ou téléchargez ce dépôt.
-2. Copiez le fichier `Mesomb_api.php` dans le répertoire `application/Libraries` de votre projet CodeIgniter.
-3. Copiez le fichier de configuration `mesomb.php` dans le répertoire `application/Config`.
+### Encaissement, retrait et suivi
 
-### Installation via Composer (optionnel)
-
-Si vous préférez gérer vos dépendances avec Composer, vous pouvez adapter ce projet en créant un package Composer et en configurant l'autoloading PSR-4 pour l'intégrer dans votre projet.
-
-## Configuration
-
-Créez un fichier `mesomb.php` dans le dossier `application/Config` et renseignez vos paramètres API :
+Appelez ces méthodes depuis le code serveur autorisé de votre application.
 
 ```php
-<?php
-defined('BASEPATH') OR exit('No direct script access allowed');
+$mesomb = service('mesomb');
 
-$config['mesomb_api_url'] = 'https://mesomb.hachther.com/en/api/v1.1';
+$collect = $mesomb->payments->makeCollect([
+    'amount' => 1500,
+    'service' => 'MTN',
+    'payer' => $payerPhone,
+    'country' => 'CM',
+    'currency' => 'XAF',
+    'idempotency_key' => $storedCollectKey,
+]);
+
+$deposit = $mesomb->payments->makeDeposit([
+    'amount' => 1500,
+    'service' => 'MTN',
+    'receiver' => $recipientPhone,
+    'country' => 'CM',
+    'currency' => 'XAF',
+    'mode' => 'asynchronous',
+    'idempotency_key' => $storedDepositKey,
+]);
+
+$transactions = $mesomb->payments->getTransactions([$mesombTransactionId]);
 ```
 
-Ajoutez les clés API dans vos variables d'environnement :
+Enregistrez vos clés d’idempotence avant le premier appel. Après un délai d’attente, réutilisez la même clé avec les mêmes paramètres. Une réponse `PENDING` indique une opération en cours. Consultez son statut avant de livrer une commande ou de confirmer un retrait. `getTransactions()` lit le statut enregistré et `checkTransactions()` peut demander une vérification auprès du fournisseur.
 
-```sh
-MESOMB_API_KEY='VOTRE_CLE_API'
-MESOMB_API_SECRET='VOTRE_SECRET_API'
-```
+Le client `payments` donne également accès au statut de l’application, au remboursement et à la vérification d’un contact. Le client `checkout` expose les opérations de session Checkout fournies par le SDK. Consultez le [SDK PHP MeSomb](https://github.com/hachther/mesomb-php) pour les paramètres et les exceptions de chaque opération.
 
-## Utilisation
+Pour gérer plusieurs comptes, construisez un `Hachther\MeSombCodeIgniter\Client` distinct avec les trois identifiants de chaque application. Le package ne modifie pas les identifiants globaux du SDK.
 
-Chargez la librairie dans vos contrôleurs CodeIgniter :
+## Adaptateur CodeIgniter 3
+
+Activez l’autoload Composer de votre application, puis copiez `application/config/mesomb.php` et `application/libraries/Mesomb_api.php` dans les dossiers correspondants. Configurez `MESOMB_APP_KEY`, `MESOMB_ACCESS_KEY` et `MESOMB_SECRET_KEY` dans l’environnement PHP.
 
 ```php
 $this->load->library('mesomb_api');
-```
-Vous pouvez alors appeler les méthodes disponibles pour interagir avec l'API Mesomb.
-
-# Méthodes disponibles
-
-* initiatePayment($amount, $currency, $payer, $callbackUrl)
-Initie un paiement mobile en générant automatiquement une signature sécurisée.
-
-* checkPaymentStatus($transactionId)
-Vérifie le statut d'une transaction en cours.
-
-* refundPayment($transactionId, $amount)
-Procède au remboursement partiel ou total d'une transaction.
-
-* cancelPayment($transactionId)
-Annule une transaction.
-
-* generateSignature($params, $method, $endpoint) (méthode privée)
-Génère une signature HMAC-SHA256 basée sur les paramètres de la requête, utilisée pour sécuriser les appels à l'API.
-
-
-## Utilisation
-
-### Exemple d'utilisation 
-
-Voici un exemple de contrôleur utilisant ce plugin :
-
-Créez un contrôleur (par exemple `Paiement.php`) dans `application/controllers/` pour tester et utiliser le plugin :
-
-```php
-<?php
-defined('BASEPATH') OR exit('No direct script access allowed');
-
-class Paiement extends CI_Controller {
-
-    public function __construct() {
-        parent::__construct();
-        // Chargement de la librairie Mesomb_api
-        $this->load->library('mesomb_api');
-    }
-    
-    /**
-     * Initier un paiement avec signature sécurisée.
-     */
-    public function initier() {
-        $amount      = 1500.00;
-        $currency    = 'XOF';
-        $payer       = '+22501234567';
-        $callbackUrl = base_url('paiement/callback');
-        
-        // Appel de la méthode pour initier le paiement
-        $response = $this->mesomb_api->initiatePayment($amount, $currency, $payer, $callbackUrl);
-        
-        echo '<pre>';
-        print_r($response);
-        echo '</pre>';
-    }
-    
-    /**
-     * Vérifier le statut d'une transaction.
-     */
-    public function statut() {
-        $transactionId = $this->input->get('transaction_id');
-        $response = $this->mesomb_api->checkPaymentStatus($transactionId);
-        
-        echo '<pre>';
-        print_r($response);
-        echo '</pre>';
-    }
-    
-    /**
-     * Rembourser une transaction.
-     */
-    public function rembourser() {
-        $transactionId = $this->input->post('transaction_id');
-        $amount = $this->input->post('amount');
-        
-        $response = $this->mesomb_api->refundPayment($transactionId, $amount);
-        
-        echo '<pre>';
-        print_r($response);
-        echo '</pre>';
-    }
-    
-    /**
-     * Annuler une transaction.
-     */
-    public function annuler() {
-        $transactionId = $this->input->post('transaction_id');
-        
-        $response = $this->mesomb_api->cancelPayment($transactionId);
-        
-        echo '<pre>';
-        print_r($response);
-        echo '</pre>';
-    }
-    
-    /**
-     * Méthode de callback pour gérer la réponse de l'API.
-     */
-    public function callback() {
-        $data = $this->input->post();
-        
-        // Traiter le callback (mise à jour en base, notification, etc.)
-        echo "Callback reçu : ";
-        echo '<pre>';
-        print_r($data);
-        echo '</pre>';
-    }
-}
+$mesomb = $this->mesomb_api->client();
 ```
 
-### Accès aux Endpoints
+Les anciennes méthodes d’exemple `initiatePayment()`, `checkPaymentStatus()` et `refundPayment()` sont remplacées par `makeCollect()`, `getTransactions()` et `refundTransaction()` sur le client `payments`. L’ancienne méthode `cancelPayment()` n’a pas d’équivalent direct pour les transactions de paiement. Pour une session Checkout, utilisez `checkout->expire()` si le flux le permet.
 
-| Méthode                                                       | Endpoint                  | Description                                         |
-|---------------------------------------------------------------|---------------------------|-----------------------------------------------------|
-| **initiatePayment**                                           | `/paiement/initier`       | Initie un paiement mobile                           |
-| **checkPaymentStatus**                                        | `/paiement/status`        | Vérifie le statut d'une transaction                |
-| **refundPayment**                                             | `/paiement/remboursement` | Rembourse une transaction                            |
-| **cancelPayment**                                             | `/paiement/annulation`    | Annule une transaction                               |
-
----
-
-
-## Author
-
-👤 **Hachther LLC <contact@hachther.com>**
-
-* Website: https://www.hachther.com
-* Twitter: [@hachther](https://twitter.com/hachther)
-* Github: [@hachther](https://github.com/hachther)
-* LinkedIn: [@hachther](https://linkedin.com/in/hachther)
-
-## Show your support
-
-Give a ⭐️ if this project helped you!
+Le package ne déclare aucune route publique ni aucun récepteur de webhook.
